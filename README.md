@@ -70,13 +70,13 @@ Keep the encryption key. n8n cannot decrypt stored credentials without it.
 With Ramble:
 
 ```bash
-ramble job run n8n.nomad.hcl
+ramble job run lhaig/nomad-n8n
 ```
 
 With the Nomad CLI:
 
 ```bash
-nomad job run n8n.nomad.hcl
+nomad job run nomad-n8n.nomad.hcl
 ```
 
 ### With Traefik
@@ -84,7 +84,7 @@ nomad job run n8n.nomad.hcl
 ```bash
 nomad job run \
   -var="traefik_host=n8n.example.com" \
-  n8n.nomad.hcl
+  nomad-n8n.nomad.hcl
 ```
 
 When `traefik_host` is set, the job adds Traefik tags, sets `N8N_PROXY_HOPS=1`, and sets the editor and webhook URLs to `https://<traefik_host>`.
@@ -97,7 +97,7 @@ Without `postgres_host`, n8n uses SQLite in the data directory. To use PostgreSQ
 nomad job run \
   -var="postgres_host=db.example.com" \
   -var="postgres_database=n8n" \
-  n8n.nomad.hcl
+  nomad-n8n.nomad.hcl
 ```
 
 ### With a Nomad host volume
@@ -106,7 +106,7 @@ nomad job run \
 nomad job run \
   -var="volume_type=host" \
   -var="volume_source=n8n-data" \
-  n8n.nomad.hcl
+  nomad-n8n.nomad.hcl
 ```
 
 ### With a CSI volume
@@ -115,7 +115,7 @@ nomad job run \
 nomad job run \
   -var="volume_type=csi" \
   -var="volume_source=n8n-data" \
-  n8n.nomad.hcl
+  nomad-n8n.nomad.hcl
 ```
 
 ## Variables

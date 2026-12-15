@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validates n8n.nomad.hcl offline. No Nomad agent is needed.
+# Validates nomad-n8n.nomad.hcl offline. No Nomad agent is needed.
 #
 #   - nomad fmt -check
 #   - nomad job validate (NOMAD_ADDR points at a closed port, so it stays local)
@@ -11,7 +11,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JOB="$ROOT/n8n.nomad.hcl"
+JOB="$ROOT/nomad-n8n.nomad.hcl"
 export NOMAD_ADDR="http://127.0.0.1:1"
 export PATH="$HOME/go/bin:$PATH"
 
