@@ -1,6 +1,6 @@
 # nomad-n8n
 
-A Nomad job for a single [n8n](https://n8n.io/) instance, deployed with [Ramble](https://ramble.openwander.org/) or the Nomad CLI.
+A Nomad job for a single [n8n](https://n8n.io/) instance, deployed with [Ramble](https://ramble.openwander.org/), the Nomad CLI or the [Wander](https://github.com/open-wander/wander) CLI. The job file parses under both Nomad and Wander.
 
 n8n is fair-code software under the Sustainable Use License. It is not OSI open source. This job runs the Community Edition by default and can run an Enterprise-licensed instance by adding a license key.
 

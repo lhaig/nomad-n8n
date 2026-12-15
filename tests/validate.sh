@@ -76,6 +76,13 @@ check "validate traefik"            nomad job validate "${TF_VARS[@]}" "$JOB"
 check "validate host volume"        nomad job validate "${HOST_VARS[@]}" "$JOB"
 check "validate csi volume"         nomad job validate "${CSI_VARS[@]}" "$JOB"
 check "validate postgres+traefik+host" nomad job validate "${ALL_VARS[@]}" "$JOB"
+check "validate static port"        nomad job validate -var port=5678 "$JOB"
+
+# Wander (MPL fork of Nomad) must parse the same job.
+check "wander validate default"     wander job validate "$JOB"
+check "wander validate postgres+traefik+host" wander job validate "${ALL_VARS[@]}" "$JOB"
+check "wander validate csi volume"  wander job validate "${CSI_VARS[@]}" "$JOB"
+check "wander validate static port" wander job validate -var port=5678 "$JOB"
 
 # --- raw HCL assertions ----------------------------------------------------
 has    "HCL: runner task present"          "$JOB" 'task "runner"'
