@@ -193,6 +193,14 @@ job "n8n" {
     healthy_deadline = "5m"
   }
 
+  ui {
+    description = "n8n - Workflow automation"
+    link {
+      label = "n8n documentation"
+      url   = "https://docs.n8n.io"
+    }
+  }
+
   group "n8n" {
     count = 1
 

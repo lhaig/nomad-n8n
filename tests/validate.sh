@@ -88,6 +88,7 @@ check "wander validate static port" wander job validate -var port=5678 "$JOB"
 # --- raw HCL assertions ----------------------------------------------------
 has    "HCL: runner task present"          "$JOB" 'task "runner"'
 has    "HCL: n8n task present"             "$JOB" 'task "n8n"'
+has    "HCL: ui block present"             "$JOB" 'ui {'
 has    "HCL: bridge network"               "$JOB" 'mode = "bridge"'
 hasre  "HCL: external runners mode"        "$JOB" 'N8N_RUNNERS_MODE[[:space:]]*=[[:space:]]*"external"'
 has    "HCL: runner reaches broker on loopback" "$JOB" 'N8N_RUNNERS_TASK_BROKER_URI = "http://127.0.0.1:5679"'
