@@ -373,10 +373,11 @@ DB_POSTGRESDB_PASSWORD={{ .postgres_password | toJSON }}
       }
 
       # Optional secret in its own template: with error_on_missing_key even
-      # "with .missing" would fail, so this one cannot use it.
+      # "with .missing" would fail, so this one cannot use it. Nomad Variable
+      # items are structs, so the guard converts to a string with printf first.
       template {
         data = <<-EOT
-{{ with nomadVar "${var.nomad_var_path}" }}{{ with .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . | toJSON }}{{ end }}{{ end }}
+{{ with nomadVar "${var.nomad_var_path}" }}{{ with printf "%s" .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . | toJSON }}{{ end }}{{ end }}
         EOT
 
         destination = "secrets/license.env"

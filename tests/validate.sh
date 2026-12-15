@@ -93,7 +93,9 @@ hasre  "HCL: external runners mode"        "$JOB" 'N8N_RUNNERS_MODE[[:space:]]*=
 has    "HCL: runner reaches broker on loopback" "$JOB" 'N8N_RUNNERS_TASK_BROKER_URI = "http://127.0.0.1:5679"'
 has    "HCL: runner auth token on both sides" "$JOB" 'N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token | toJSON }}'
 has    "HCL: encryption key from nomadVar" "$JOB" 'N8N_ENCRYPTION_KEY={{ .encryption_key | toJSON }}'
-has    "HCL: license guarded by with"      "$JOB" '{{ with .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . | toJSON }}{{ end }}'
+has    "HCL: license guarded by printf"    "$JOB" '{{ with printf "%s" .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . | toJSON }}{{ end }}'
+# Nomad Variable items are structs, so a bare "with .key" is always true.
+lacksre "HCL: no bare with guards"         "$JOB" '\{\{ *with \.[a-z_]+'
 has    "HCL: runner image"                 "$JOB" 'n8nio/runners:'
 has    "HCL: n8n image"                    "$JOB" 'n8nio/n8n:'
 has    "HCL: healthz check"                "$JOB" 'path     = "/healthz"'
