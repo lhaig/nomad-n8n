@@ -27,7 +27,7 @@ nomad var put nomad/jobs/n8n \
   runners_auth_token="$(openssl rand -hex 32)"
 ```
 
-With an external PostgreSQL database, add the credentials. Include all keys in one command, because `nomad var put` replaces the whole variable:
+The job fails to start when a required key is missing. With an external PostgreSQL database, `postgres_user` and `postgres_password` are required as well. Add the credentials. Include all keys in one command, because `nomad var put` replaces the whole variable:
 
 ```bash
 nomad var put nomad/jobs/n8n \
@@ -46,6 +46,20 @@ Keep the encryption key. n8n cannot decrypt stored credentials without it.
    mkdir -p /opt/n8n/data
    chown 1000:1000 /opt/n8n/data
    ```
+
+   Bind mounts need volumes enabled in the Docker plugin of the Nomad client config:
+
+   ```hcl
+   plugin "docker" {
+     config {
+       volumes {
+         enabled = true
+       }
+     }
+   }
+   ```
+
+   Warning: a bind mount is a directory on one client. If the allocation is rescheduled to another client, n8n starts with an empty data directory and, with SQLite, loses all workflows and credentials. Set `bind_node` to the name of the client that holds the directory to pin the allocation to it. For production, use a host volume or a CSI volume.
 
    **Nomad host volume**: configure a [host volume](https://developer.hashicorp.com/nomad/docs/configuration/client#host_volume-block) named `n8n-data` in the client config. The directory must be owned by uid 1000.
 
@@ -122,6 +136,7 @@ nomad job run \
 | `traefik_entrypoint` | Traefik entrypoint | `https` |
 | `volume_type` | `bind`, `host` or `csi` | `bind` |
 | `host_data_path` | Host path for data (bind mode) | `/opt/n8n/data` |
+| `bind_node` | Node name to pin the allocation to (bind mode only) | `""` |
 | `volume_source` | Nomad volume name (host and csi modes) | `n8n-data` |
 | `csi_access_mode` | CSI access mode | `single-node-writer` |
 | `csi_attachment_mode` | CSI attachment mode | `file-system` |
@@ -163,6 +178,16 @@ This job runs one instance. Queue mode and multi-main deployments are not covere
 
 The service check calls `GET /healthz` on port 5678. The group sets `shutdown_delay` to 10 seconds so Traefik removes the allocation before n8n stops.
 
+## Plain HTTP and secure cookies
+
+n8n sets `N8N_SECURE_COOKIE=true` by default. When `n8n_host` is not `localhost` and `n8n_protocol` is `http`, the browser does not send the session cookie and login fails. Serve n8n over https, for example through Traefik with `traefik_host`. Setting `N8N_SECURE_COOKIE=false` is acceptable only for testing.
+
+## Upgrading n8n
+
+n8n migrates the database forward on start and has no down-migrations. For this reason the job sets `auto_revert = false`, and a failed deployment is not rolled back to the previous version.
+
+Before changing `n8n_version`, back up `/home/node/.n8n` and, if `postgres_host` is set, the PostgreSQL database. To go back to an older version, restore both backups.
+
 ## Upgrading from n8n 2.x to 3.x
 
 - Internal task runners are deprecated. This job sets `N8N_RUNNERS_MODE=external` and runs the `runner` task. Both sides need the same `runners_auth_token`.
@@ -176,6 +201,8 @@ The service check calls `GET /healthz` on port 5678. The group sets `shutdown_de
 ```bash
 ./tests/validate.sh
 ```
+
+The script also runs `wander job validate` and expects the `wander` binary in `PATH` or in `$HOME/go/bin`.
 
 The script runs `nomad fmt -check` and `nomad job validate` against the default variables and several variants. It then renders each variant with `nomad job run -output` and checks the result with grep. No Nomad agent is required.
 

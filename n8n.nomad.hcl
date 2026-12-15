@@ -94,6 +94,12 @@ variable "host_data_path" {
   default     = "/opt/n8n/data"
 }
 
+variable "bind_node" {
+  description = "Node name to pin the allocation to (bind mode only). Without it a reschedule starts with empty data"
+  type        = string
+  default     = ""
+}
+
 variable "volume_source" {
   description = "Nomad volume name (host and csi modes)"
   type        = string
@@ -175,7 +181,9 @@ job "n8n" {
     min_healthy_time  = "30s"
     healthy_deadline  = "5m"
     progress_deadline = "10m"
-    auto_revert       = true
+    # n8n migrates the database forward on start and has no down-migrations,
+    # so reverting to the previous version would not roll the data back.
+    auto_revert = false
   }
 
   migrate {
@@ -222,6 +230,17 @@ job "n8n" {
         content {
           to = 5678
         }
+      }
+    }
+
+    # Bind mounts live on one node's disk. Pin the allocation to that node so
+    # a reschedule never starts n8n with an empty data directory.
+    dynamic "constraint" {
+      for_each = var.volume_type == "bind" && var.bind_node != "" ? [1] : []
+
+      content {
+        attribute = "$${node.unique.name}"
+        value     = var.bind_node
       }
     }
 
@@ -333,22 +352,34 @@ job "n8n" {
         } : {},
       )
 
-      # Secrets come from the Nomad Variable. Optional items are guarded with
-      # "with" so a missing key never renders as <no value>.
+      # Required secrets. error_on_missing_key fails the render when a key is
+      # missing instead of writing <no value>. Values are written with toJSON
+      # so characters such as # and quotes survive the env file parser.
       template {
         data = <<-EOT
 {{ with nomadVar "${var.nomad_var_path}" }}
-N8N_ENCRYPTION_KEY={{ .encryption_key }}
-N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token }}
+N8N_ENCRYPTION_KEY={{ .encryption_key | toJSON }}
+N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token | toJSON }}
 %{if local.use_pg~}
-{{ with .postgres_user }}DB_POSTGRESDB_USER={{ . }}{{ end }}
-{{ with .postgres_password }}DB_POSTGRESDB_PASSWORD={{ . }}{{ end }}
+DB_POSTGRESDB_USER={{ .postgres_user | toJSON }}
+DB_POSTGRESDB_PASSWORD={{ .postgres_password | toJSON }}
 %{endif~}
-{{ with .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . }}{{ end }}
 {{ end }}
         EOT
 
-        destination = "secrets/n8n.env"
+        destination          = "secrets/n8n.env"
+        env                  = true
+        error_on_missing_key = true
+      }
+
+      # Optional secret in its own template: with error_on_missing_key even
+      # "with .missing" would fail, so this one cannot use it.
+      template {
+        data = <<-EOT
+{{ with nomadVar "${var.nomad_var_path}" }}{{ with .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . | toJSON }}{{ end }}{{ end }}
+        EOT
+
+        destination = "secrets/license.env"
         env         = true
       }
 
@@ -382,12 +413,13 @@ N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token }}
       template {
         data = <<-EOT
 {{ with nomadVar "${var.nomad_var_path}" }}
-N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token }}
+N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token | toJSON }}
 {{ end }}
         EOT
 
-        destination = "secrets/runner.env"
-        env         = true
+        destination          = "secrets/runner.env"
+        env                  = true
+        error_on_missing_key = true
       }
 
       resources {

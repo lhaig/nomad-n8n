@@ -13,6 +13,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 JOB="$ROOT/n8n.nomad.hcl"
 export NOMAD_ADDR="http://127.0.0.1:1"
+export PATH="$HOME/go/bin:$PATH"
 
 FAILS=0
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -36,12 +37,12 @@ lacks() {
 
 # hasre NAME FILE REGEX : extended regex must match
 hasre() {
-  if grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 (no match: $3)"; fi
+  if LC_ALL=C grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 (no match: $3)"; fi
 }
 
 # lacksre NAME FILE REGEX : extended regex must not match
 lacksre() {
-  if grep -qE -- "$3" "$2"; then fail "$1 (found: $3)"; else pass "$1"; fi
+  if LC_ALL=C grep -qE -- "$3" "$2"; then fail "$1 (found: $3)"; else pass "$1"; fi
 }
 
 if [ ! -f "$JOB" ]; then
@@ -90,9 +91,9 @@ has    "HCL: n8n task present"             "$JOB" 'task "n8n"'
 has    "HCL: bridge network"               "$JOB" 'mode = "bridge"'
 hasre  "HCL: external runners mode"        "$JOB" 'N8N_RUNNERS_MODE[[:space:]]*=[[:space:]]*"external"'
 has    "HCL: runner reaches broker on loopback" "$JOB" 'N8N_RUNNERS_TASK_BROKER_URI = "http://127.0.0.1:5679"'
-has    "HCL: runner auth token on both sides" "$JOB" 'N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token }}'
-has    "HCL: encryption key from nomadVar" "$JOB" 'N8N_ENCRYPTION_KEY={{ .encryption_key }}'
-has    "HCL: license guarded by with"      "$JOB" '{{ with .license_activation_key }}'
+has    "HCL: runner auth token on both sides" "$JOB" 'N8N_RUNNERS_AUTH_TOKEN={{ .runners_auth_token | toJSON }}'
+has    "HCL: encryption key from nomadVar" "$JOB" 'N8N_ENCRYPTION_KEY={{ .encryption_key | toJSON }}'
+has    "HCL: license guarded by with"      "$JOB" '{{ with .license_activation_key }}N8N_LICENSE_ACTIVATION_KEY={{ . | toJSON }}{{ end }}'
 has    "HCL: runner image"                 "$JOB" 'n8nio/runners:'
 has    "HCL: n8n image"                    "$JOB" 'n8nio/n8n:'
 has    "HCL: healthz check"                "$JOB" 'path     = "/healthz"'
@@ -102,7 +103,18 @@ has    "HCL: poststart sidecar"            "$JOB" 'hook    = "poststart"'
 has    "HCL: nomadVar used"                "$JOB" 'nomadVar'
 lacks  "HCL: no latest tag"                "$JOB" ':latest'
 lacksre "HCL: no latest version default"   "$JOB" 'default[[:space:]]*=[[:space:]]*"latest"'
-lacks  "HCL: no deprecated WEBHOOK_URL"    "$JOB" 'WEBHOOK_URL=$'
+lacksre "HCL: no deprecated WEBHOOK_URL"   "$JOB" '(^|[^_A-Z])WEBHOOK_URL'
+lacksre "HCL: no bare secret references"   "$JOB" '\{\{ *\.[a-z_]+ *\}\}'
+lacksre "HCL: no bare dot values"          "$JOB" '\{\{ *\. *\}\}'
+hasre  "HCL: auto_revert disabled"         "$JOB" 'auto_revert[[:space:]]*=[[:space:]]*false'
+has    "HCL: bind_node variable"           "$JOB" 'variable "bind_node"'
+has    "HCL: bind_node constraint"         "$JOB" '$${node.unique.name}'
+hasre  "HCL: postgres secrets quoted"      "$JOB" 'DB_POSTGRESDB_PASSWORD=\{\{ \.postgres_password \| toJSON \}\}'
+if [ "$(grep -c 'error_on_missing_key = true' "$JOB")" -ge 2 ]; then
+  pass "HCL: required secrets use error_on_missing_key (n8n and runner)"
+else
+  fail "HCL: required secrets use error_on_missing_key (n8n and runner)"
+fi
 lacks  "HCL: no invalid binary data mode"  "$JOB" 'N8N_DEFAULT_BINARY_DATA_MODE'
 lacksre "HCL: no CDN links"                "$JOB" 'unpkg|cdnjs|jsdelivr|googleapis|cloudflare'
 lacksre "HCL: no hardcoded key values"     "$JOB" '(ENCRYPTION_KEY|AUTH_TOKEN|PASSWORD|ACTIVATION_KEY)[[:space:]]*=[[:space:]]*"[^"]+"'
@@ -122,11 +134,15 @@ lacks  "default: no postgres_user"         "$D" 'postgres_user'
 lacks  "default: no traefik tags"          "$D" 'traefik.enable'
 lacks  "default: no PROXY_HOPS"            "$D" 'N8N_PROXY_HOPS'
 has    "default: bind mount of data dir"   "$D" ':/home/node/.n8n'
-lacks  "default: no group volume"          "$D" '"VolumeMount"'
+if [ "$(grep -c '"VolumeMounts": null' "$D")" -eq 2 ]; then
+  pass "default: no volume_mount on either task (bind uses docker volumes)"
+else
+  fail "default: no volume_mount on either task (bind uses docker volumes)"
+fi
 lacks  "default: no :latest"               "$D" ':latest'
 has    "default: user runs as node mount path" "$D" '/home/node/.n8n'
 has    "default: encryption key templated" "$D" 'N8N_ENCRYPTION_KEY'
-lacks  "default: no unrendered no value"   "$D" '<no value>'
+lacks  "default: no node constraint"       "$D" 'node.unique.name'
 has    "default: healthz"                  "$D" '/healthz'
 has    "default: external runners"         "$D" '"N8N_RUNNERS_MODE": "external"'
 has    "default: timezone"                 "$D" '"GENERIC_TIMEZONE": "UTC"'
@@ -140,8 +156,16 @@ has    "postgres: port"                    "$P" '"DB_POSTGRESDB_PORT": "5432"'
 has    "postgres: database"                "$P" '"DB_POSTGRESDB_DATABASE": "n8n"'
 has    "postgres: schema"                  "$P" '"DB_POSTGRESDB_SCHEMA": "public"'
 has    "postgres: ssl flag"                "$P" '"DB_POSTGRESDB_SSL_ENABLED": "false"'
-has    "postgres: user from nomadVar"      "$P" '{{ with .postgres_user }}DB_POSTGRESDB_USER={{ . }}{{ end }}'
-has    "postgres: password from nomadVar"  "$P" '{{ with .postgres_password }}DB_POSTGRESDB_PASSWORD={{ . }}{{ end }}'
+has    "postgres: user from nomadVar"      "$P" 'DB_POSTGRESDB_USER={{ .postgres_user | toJSON }}'
+has    "postgres: password from nomadVar"  "$P" 'DB_POSTGRESDB_PASSWORD={{ .postgres_password | toJSON }}'
+
+# --- rendered job: bind_node ------------------------------------------------
+render pinned -var bind_node=client-1
+N="$TMP/pinned.json"
+has    "bind_node: constraint attribute"   "$N" '${node.unique.name}'
+has    "bind_node: constraint value"       "$N" '"RTarget": "client-1"'
+render pinnedhost -var bind_node=client-1 "${HOST_VARS[@]}"
+lacks  "bind_node: ignored for host volumes" "$TMP/pinnedhost.json" 'node.unique.name'
 
 # --- rendered job: traefik -------------------------------------------------
 render traefik "${TF_VARS[@]}"
@@ -181,7 +205,7 @@ has    "all: host volume"                  "$A" '"Type": "host"'
 FILES=$(cd "$ROOT" && find . -type f -not -path './.git/*' -not -path './prds/*' -not -name LICENSE -not -path './tests/validate.sh')
 hyg() { (cd "$ROOT" && printf '%s\n' "$FILES" | xargs grep -lE "$1" 2>/dev/null); }
 if [ -n "$(hyg 'unpkg\.com|cdnjs|jsdelivr')" ]; then fail "no CDN links in repo"; else pass "no CDN links in repo"; fi
-if [ -n "$(cd "$ROOT" && printf '%s\n' "$FILES" | LC_ALL=C xargs grep -lP '[^\x00-\x7F]' 2>/dev/null)" ]; then
+if [ -n "$(cd "$ROOT" && printf '%s\n' "$FILES" | LC_ALL=C xargs grep -lE '[^[:print:][:space:]]' 2>/dev/null)" ]; then
   fail "no non-ASCII (emoji) in repo files"; else pass "no non-ASCII (emoji) in repo files"; fi
 if [ -n "$(hyg ':latest')" ]; then
   fail "no :latest tags in repo"; else pass "no :latest tags in repo"; fi
